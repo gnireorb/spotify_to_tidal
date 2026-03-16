@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Music, Send, Search, CheckCircle2, Heart } from 'lucide-react'
 
-export default function PlaylistGrid({ playlists, onTransfer, history }) {
+export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, history }) {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(new Set())
 
@@ -28,16 +28,12 @@ export default function PlaylistGrid({ playlists, onTransfer, history }) {
   }
 
   const transferSelected = () => {
-    for (const pl of filtered) {
-      if (selected.has(pl.id)) {
-        onTransfer(pl.id, pl.name)
-        setSelected(prev => {
-          const next = new Set(prev)
-          next.delete(pl.id)
-          return next
-        })
-        break // one at a time via the modal
-      }
+    const items = filtered
+      .filter(pl => selected.has(pl.id))
+      .map(pl => ({ id: pl.id, name: pl.name }))
+    if (items.length > 0) {
+      onBatchTransfer(items)
+      setSelected(new Set())
     }
   }
 

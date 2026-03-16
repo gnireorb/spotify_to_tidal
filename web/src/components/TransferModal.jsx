@@ -2,8 +2,13 @@ import { useState, useEffect } from 'react'
 import { X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react'
 import QualityBadge from './QualityBadge'
 
-export default function TransferModal({ taskId, playlistName, onComplete, onClose, result: initialResult }) {
+export default function TransferModal({ taskId, playlistName, onComplete, onClose, result: initialResult, queueTotal = 1, queueCurrent = 1 }) {
   const [data, setData] = useState(initialResult || null)
+
+  // Reset data when taskId changes (next item in queue)
+  useEffect(() => {
+    if (taskId) setData(null)
+  }, [taskId])
 
   useEffect(() => {
     if (!taskId || initialResult) return
@@ -44,9 +49,14 @@ export default function TransferModal({ taskId, playlistName, onComplete, onClos
             {isLoading && <Loader2 className="w-5 h-5 text-tidal animate-spin" />}
             {isDone && <CheckCircle2 className="w-5 h-5 text-green-400" />}
             {isError && <AlertCircle className="w-5 h-5 text-red-400" />}
-            <h3 className="font-semibold text-zinc-100 truncate max-w-[280px]">
-              {playlistName || data?.playlist_name}
-            </h3>
+            <div>
+              <h3 className="font-semibold text-zinc-100 truncate max-w-[280px]">
+                {playlistName || data?.playlist_name}
+              </h3>
+              {queueTotal > 1 && (
+                <p className="text-xs text-zinc-500 mt-0.5">Playlist {queueCurrent} of {queueTotal}</p>
+              )}
+            </div>
           </div>
           {(isDone || isError || initialResult) && (
             <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 transition-colors">

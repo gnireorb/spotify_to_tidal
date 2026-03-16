@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Header from './components/Header'
 import ConnectPanel from './components/ConnectPanel'
 import PlaylistGrid from './components/PlaylistGrid'
@@ -14,6 +14,10 @@ export default function App() {
   const [transferring, setTransferring] = useState(null) // { taskId, playlistName }
   const [transferResult, setTransferResult] = useState(null)
   const [history, setHistory] = useState([])
+  // Queue for batch transfers: [{ id, name }, ...]
+  const [transferQueue, setTransferQueue] = useState([])
+  const [queueIndex, setQueueIndex] = useState(0)
+  const queueRef = useRef({ queue: [], index: 0 })
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -58,7 +62,8 @@ export default function App() {
     if (status.spotify.connected && status.tidal.connected) fetchHistory()
   }, [status, fetchPlaylists, fetchHistory])
 
-  const startTransfer = async (playlistId, playlistName) => {
+  // Start a single transfer and show the modal
+  const kickOffTransfer = async (playlistId, playlistName) => {
     const res = await fetch(`${API}/api/transfer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -69,10 +74,50 @@ export default function App() {
     setTransferResult(null)
   }
 
+  // Called from PlaylistGrid for a single playlist
+  const startTransfer = (playlistId, playlistName) => {
+    setTransferQueue([{ id: playlistId, name: playlistName }])
+    setQueueIndex(0)
+    queueRef.current = { queue: [{ id: playlistId, name: playlistName }], index: 0 }
+    kickOffTransfer(playlistId, playlistName)
+  }
+
+  // Called from PlaylistGrid for batch (multiple selected)
+  const startBatchTransfer = (items) => {
+    if (items.length === 0) return
+    setTransferQueue(items)
+    setQueueIndex(0)
+    queueRef.current = { queue: items, index: 0 }
+    kickOffTransfer(items[0].id, items[0].name)
+  }
+
   const onTransferComplete = (result) => {
     setTransferring(null)
-    setTransferResult(result)
     fetchHistory()
+
+    const { queue, index } = queueRef.current
+    const nextIndex = index + 1
+
+    if (nextIndex < queue.length) {
+      // More in queue — auto-start next
+      setQueueIndex(nextIndex)
+      queueRef.current.index = nextIndex
+      const next = queue[nextIndex]
+      kickOffTransfer(next.id, next.name)
+    } else {
+      // Queue done
+      setTransferResult(result)
+      setTransferQueue([])
+      setQueueIndex(0)
+      queueRef.current = { queue: [], index: 0 }
+    }
+  }
+
+  const cancelQueue = () => {
+    setTransferring(null)
+    setTransferQueue([])
+    setQueueIndex(0)
+    queueRef.current = { queue: [], index: 0 }
   }
 
   const bothConnected = status.spotify.connected && status.tidal.connected
@@ -100,6 +145,7 @@ export default function App() {
               <PlaylistGrid
                 playlists={playlists}
                 onTransfer={startTransfer}
+                onBatchTransfer={startBatchTransfer}
                 history={history}
               />
             )}
@@ -111,7 +157,9 @@ export default function App() {
             taskId={transferring.taskId}
             playlistName={transferring.playlistName}
             onComplete={onTransferComplete}
-            onClose={() => setTransferring(null)}
+            onClose={cancelQueue}
+            queueTotal={transferQueue.length}
+            queueCurrent={queueIndex + 1}
           />
         )}
 
