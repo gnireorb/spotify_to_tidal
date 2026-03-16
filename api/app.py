@@ -471,6 +471,42 @@ def get_tidal_playlists():
     return tidal.get_my_playlists(user_id=state.tidal_user_id, country_code=state.tidal_country_code)
 
 
+@app.get("/api/tidal/playlists/{playlist_id}/tracks")
+def get_tidal_playlist_tracks(playlist_id: str):
+    """Fetch tracks for a Tidal playlist with audio quality info."""
+    if not state.tidalapi_connected:
+        return JSONResponse({"error": "Tidal full access not connected"}, status_code=401)
+    try:
+        playlist = state.tidalapi_session.playlist(playlist_id)
+        tracks = playlist.tracks()
+        quality_map = {
+            "HI_RES_LOSSLESS": "MAX",
+            "HI_RES": "MAX",
+            "LOSSLESS": "LOSSLESS",
+            "HIGH": "HIGH",
+            "LOW": "STANDARD",
+        }
+        result = []
+        summary = {"MAX": 0, "LOSSLESS": 0, "HIGH": 0, "STANDARD": 0}
+        for t in tracks:
+            q = getattr(t, "audio_quality", None) or "HIGH"
+            tier = quality_map.get(q, "HIGH")
+            summary[tier] += 1
+            artist_names = ", ".join(a.name for a in t.artists) if hasattr(t, 'artists') and t.artists else getattr(t, 'artist', {}).name if hasattr(getattr(t, 'artist', None), 'name') else ""
+            result.append({
+                "id": str(t.id),
+                "name": t.name,
+                "artist": artist_names,
+                "duration": t.duration,
+                "quality": tier,
+                "raw_quality": q,
+            })
+        return {"tracks": result, "summary": summary}
+    except Exception as e:
+        print(f"  [Tidal] track listing failed: {e}")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
 @app.get("/api/debug/tidal-playlists")
 def debug_tidal_playlists():
     """Try multiple endpoints to find the right one for listing user playlists."""

@@ -1,5 +1,26 @@
 import { useState, useEffect, useRef } from 'react'
-import { Trash2, AlertTriangle, Loader2, Music, RefreshCw, Link2, ExternalLink } from 'lucide-react'
+import { Trash2, AlertTriangle, Loader2, Music, RefreshCw, Link2, ExternalLink, ChevronDown, ChevronRight } from 'lucide-react'
+
+const QUALITY_COLORS = {
+  MAX: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
+  LOSSLESS: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+  HIGH: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
+  STANDARD: 'bg-zinc-500/20 text-zinc-400 border-zinc-500/30',
+}
+
+function QBadge({ tier, count }) {
+  if (!count) return null
+  return (
+    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${QUALITY_COLORS[tier] || QUALITY_COLORS.STANDARD}`}>
+      {tier} <span className="opacity-70">{count}</span>
+    </span>
+  )
+}
+
+function QDot({ tier }) {
+  const colors = { MAX: 'bg-amber-400', LOSSLESS: 'bg-emerald-400', HIGH: 'bg-cyan-400', STANDARD: 'bg-zinc-500' }
+  return <span className={`inline-block w-1.5 h-1.5 rounded-full ${colors[tier] || colors.STANDARD}`} title={tier} />
+}
 
 export default function TidalManager({ fullAccess }) {
   const [playlists, setPlaylists] = useState([])
@@ -12,6 +33,10 @@ export default function TidalManager({ fullAccess }) {
   const [linkAuth, setLinkAuth] = useState(null) // { verification_uri, user_code }
   const [linkPolling, setLinkPolling] = useState(false)
   const pollRef = useRef(null)
+  // Expanded playlist tracks
+  const [expanded, setExpanded] = useState(null) // playlist id
+  const [trackData, setTrackData] = useState({}) // { [playlistId]: { tracks, summary } }
+  const [trackLoading, setTrackLoading] = useState(null) // playlist id
 
   const fetchPlaylists = async () => {
     setLoading(true)
@@ -75,6 +100,25 @@ export default function TidalManager({ fullAccess }) {
       setResult({ error: e.message })
     }
     setDeleting(false)
+  }
+
+  const togglePlaylist = async (id) => {
+    if (expanded === id) { setExpanded(null); return }
+    setExpanded(id)
+    if (trackData[id]) return // already cached
+    setTrackLoading(id)
+    try {
+      const res = await fetch(`/api/tidal/playlists/${id}/tracks`)
+      const data = await res.json()
+      setTrackData(prev => ({ ...prev, [id]: data }))
+    } catch (e) { console.error(e) }
+    setTrackLoading(null)
+  }
+
+  const formatDuration = (sec) => {
+    const m = Math.floor(sec / 60)
+    const s = sec % 60
+    return `${m}:${s.toString().padStart(2, '0')}`
   }
 
   const deleteSingle = async (id, name) => {
@@ -162,25 +206,77 @@ export default function TidalManager({ fullAccess }) {
       )}
 
       {!loading && playlists.length > 0 && (
-        <div className="space-y-1 max-h-64 overflow-y-auto scrollbar-thin">
-          {playlists.map(p => (
-            <div key={p.id} className="flex items-center justify-between p-2.5 rounded-lg hover:bg-zinc-800/50 group">
-              <div className="flex items-center gap-3 min-w-0">
-                <Music className="w-4 h-4 text-zinc-600 flex-shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm text-zinc-300 truncate">{p.name}</p>
-                  <p className="text-xs text-zinc-600">{p.tracks} tracks</p>
+        <div className="space-y-1 max-h-[500px] overflow-y-auto scrollbar-thin">
+          {playlists.map(p => {
+            const isExpanded = expanded === p.id
+            const data = trackData[p.id]
+            const isLoadingTracks = trackLoading === p.id
+
+            return (
+              <div key={p.id} className="rounded-lg border border-transparent hover:border-zinc-800">
+                {/* Playlist row */}
+                <div
+                  className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer group ${isExpanded ? 'bg-zinc-800/70' : 'hover:bg-zinc-800/50'}`}
+                  onClick={() => togglePlaylist(p.id)}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {isExpanded
+                      ? <ChevronDown className="w-4 h-4 text-tidal flex-shrink-0" />
+                      : <ChevronRight className="w-4 h-4 text-zinc-600 flex-shrink-0" />
+                    }
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm text-zinc-300 truncate">{p.name}</p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-xs text-zinc-600">{p.tracks} tracks</span>
+                        {data?.summary && (
+                          <div className="flex gap-1">
+                            <QBadge tier="MAX" count={data.summary.MAX} />
+                            <QBadge tier="LOSSLESS" count={data.summary.LOSSLESS} />
+                            <QBadge tier="HIGH" count={data.summary.HIGH} />
+                            <QBadge tier="STANDARD" count={data.summary.STANDARD} />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); deleteSingle(p.id, p.name) }}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-red-500/20 text-zinc-600 hover:text-red-400 transition-all"
+                    title="Delete"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
+
+                {/* Expanded track list */}
+                {isExpanded && (
+                  <div className="px-3 pb-3">
+                    {isLoadingTracks && (
+                      <div className="text-center py-4">
+                        <Loader2 className="w-4 h-4 text-zinc-500 animate-spin inline-block" />
+                        <span className="text-xs text-zinc-500 ml-2">Loading tracks...</span>
+                      </div>
+                    )}
+                    {data?.tracks && (
+                      <div className="ml-7 border-l border-zinc-800 pl-3 space-y-0.5 max-h-60 overflow-y-auto scrollbar-thin">
+                        {data.tracks.map((t, i) => (
+                          <div key={t.id || i} className="flex items-center gap-2 py-1 text-xs">
+                            <QDot tier={t.quality} />
+                            <span className="text-zinc-400 truncate flex-1">{t.name}</span>
+                            <span className="text-zinc-600 truncate max-w-[150px]">{t.artist}</span>
+                            <span className="text-zinc-700 tabular-nums">{formatDuration(t.duration)}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-medium border ${QUALITY_COLORS[t.quality] || QUALITY_COLORS.STANDARD}`}>
+                              {t.quality}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <button
-                onClick={() => deleteSingle(p.id, p.name)}
-                className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-red-500/20 text-zinc-600 hover:text-red-400 transition-all"
-                title="Delete"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
