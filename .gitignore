@@ -1,0 +1,11 @@
+.env
+.env.*
+.tokens.json
+__pycache__/
+*.pyc
+node_modules/
+web/dist/
+.DS_Store
+*.log
+venv/
+.venv/

@@ -1,0 +1,116 @@
+# Spotify → Tidal Playlist Transfer
+
+Transfer your Spotify playlists to Tidal using official APIs. Matches tracks via **ISRC** (International Standard Recording Code) for high accuracy, with a search-by-name fallback for unmatched tracks.
+
+## How It Works
+
+1. **Authenticate** with both Spotify and Tidal via OAuth (browser-based)
+2. **Read** your Spotify playlists and extract track ISRCs
+3. **Match** tracks on Tidal by ISRC (batch lookup, up to 20 at a time)
+4. **Fallback** to Tidal search (name + artist) for tracks without ISRC matches
+5. **Create** playlists on Tidal and add the matched tracks
+6. **Report** a summary showing match rates and any unmatched tracks
+
+## Prerequisites
+
+### 1. Spotify Developer App
+1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
+2. Create an app → select **Web API**
+3. Add `http://localhost:8888/callback/spotify` as a Redirect URI
+4. Copy your **Client ID** and **Client Secret**
+
+### 2. Tidal Developer App
+1. Go to [Tidal Developer Dashboard](https://developer.tidal.com/dashboard)
+2. Create an app
+3. Add `http://localhost:8888/callback/tidal` as a Redirect URI
+4. Copy your **Client ID** and **Client Secret**
+
+### 3. Python 3.11+
+```bash
+pip install -r requirements.txt
+```
+
+## Setup
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` with your credentials:
+```
+SPOTIFY_CLIENT_ID=abc123...
+SPOTIFY_CLIENT_SECRET=def456...
+TIDAL_CLIENT_ID=ghi789...
+TIDAL_CLIENT_SECRET=jkl012...
+```
+
+## Usage
+
+```bash
+# Interactive mode — choose which playlists to transfer
+python main.py
+
+# Transfer ALL playlists
+python main.py --all
+
+# Transfer a specific playlist by name
+python main.py --playlist "My Playlist Name"
+
+# Just list your Spotify playlists
+python main.py --list
+
+# Use a different country code (default: US)
+python main.py --country GB
+```
+
+## Example Output
+
+```
+============================================================
+Transferring: Chill Vibes
+============================================================
+  Found 47 tracks on Spotify
+  Tracks with ISRC: 47/47
+  ISRC matches found: 43
+  Search fallback matches: 3
+  Unmatched tracks: 1
+
+  ⚠ Unmatched tracks (1):
+    - Some Obscure Track — Unknown Artist
+
+============================================================
+TRANSFER SUMMARY
+============================================================
+Playlist                        Total   ISRC  Search   Miss
+------------------------------ ------ ------ ------- ------
+Chill Vibes                        47     43       3      1
+------------------------------ ------ ------ ------- ------
+TOTAL                              47     43       3      1
+
+Overall match rate: 97.9%
+```
+
+## Project Structure
+
+```
+├── main.py                  # CLI entry point
+├── config.py                # Environment config
+├── transfer.py              # Core transfer logic
+├── auth/
+│   ├── oauth_server.py      # Local HTTP server for OAuth callbacks
+│   ├── spotify_auth.py      # Spotify OAuth flow
+│   └── tidal_auth.py        # Tidal OAuth + PKCE flow
+├── services/
+│   ├── spotify_service.py   # Spotify API client
+│   └── tidal_service.py     # Tidal API v2 client
+├── .env.example             # Template for credentials
+├── requirements.txt
+└── README.md
+```
+
+## Limitations
+
+- **No playback transfer** — Tidal's API doesn't support playback control
+- **Match accuracy** — ISRC matching is ~90-98% accurate depending on catalog overlap; search fallback catches most remaining tracks
+- **Rate limits** — Both APIs have rate limits; the tool handles retries automatically
+- **Tidal catalog availability** — Some tracks may not exist on Tidal's catalog in your region
