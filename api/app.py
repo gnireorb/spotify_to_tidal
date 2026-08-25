@@ -308,7 +308,7 @@ def _run_transfer(playlist: dict, progress: TransferProgress):
         if tidal_track_ids:
             tidal_playlist_id = tidal.create_playlist(
                 name=playlist["name"],
-                description=f"Transferred from Spotify.",
+                description=playlist.get("description", "") or "",
             )
             tidal.add_tracks_to_playlist(tidal_playlist_id, tidal_track_ids)
             progress.tidal_playlist_id = tidal_playlist_id

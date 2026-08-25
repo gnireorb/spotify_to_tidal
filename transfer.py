@@ -87,7 +87,7 @@ def transfer_playlist(
     if tidal_track_ids:
         tidal_playlist_id = tidal.create_playlist(
             name=playlist_name,
-            description=f"Transferred from Spotify. {description}".strip(),
+            description=description,
         )
         tidal.add_tracks_to_playlist(tidal_playlist_id, tidal_track_ids)
         print(f"  Added {len(tidal_track_ids)} tracks to Tidal playlist.")
