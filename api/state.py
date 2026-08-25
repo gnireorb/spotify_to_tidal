@@ -74,6 +74,7 @@ class AppState:
     tidal_user_id: str | None = None
     tidal_country_code: str = "US"
     spotify_user: str | None = None
+    spotify_user_id: str | None = None
     spotify_state: str = ""
     tidal_state: str = ""
     tidal_code_verifier: str = ""
@@ -91,6 +92,7 @@ class AppState:
             self.tidal_user_id = saved.get("tidal_user_id")
             self.tidal_country_code = saved.get("tidal_country_code", "US")
             self.spotify_user = saved.get("spotify_user")
+            self.spotify_user_id = saved.get("spotify_user_id")
             if self.spotify_token or self.tidal_token:
                 print(f"  [State] Restored tokens from {_TOKEN_FILE.name}")
             self.tidalapi_session = _restore_tidalapi_session(saved)
@@ -102,6 +104,7 @@ class AppState:
             "tidal_user_id": self.tidal_user_id,
             "tidal_country_code": self.tidal_country_code,
             "spotify_user": self.spotify_user,
+            "spotify_user_id": self.spotify_user_id,
         }
         if self.tidalapi_session and self.tidalapi_session.check_login():
             data["tidalapi"] = {

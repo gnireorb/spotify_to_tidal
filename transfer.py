@@ -1,6 +1,6 @@
 """Core transfer logic: Spotify playlists → Tidal."""
 
-from services.spotify_service import SpotifyService
+from services.spotify_service import PlaylistNotAccessible, SpotifyService
 from services.tidal_service import TidalService
 
 
@@ -24,7 +24,13 @@ def transfer_playlist(
     print(f"{'='*60}")
 
     # 1. Fetch all tracks from Spotify
-    spotify_tracks = spotify.get_playlist_tracks(playlist_id)
+    try:
+        spotify_tracks = spotify.get_playlist_tracks(playlist_id)
+    except PlaylistNotAccessible:
+        print("  Skipping — Spotify no longer exposes the tracks of playlists "
+              "you don't own or collaborate on.")
+        return {"name": playlist_name, "total": 0, "matched": 0,
+                "search_matched": 0, "unmatched": 0, "quality": {}}
     print(f"  Found {len(spotify_tracks)} tracks on Spotify")
 
     if not spotify_tracks:

@@ -1,5 +1,4 @@
 .env
-.env.*
 .tokens.json
 __pycache__/
 *.pyc
@@ -9,3 +8,4 @@ web/dist/
 *.log
 venv/
 .venv/
+.idea/

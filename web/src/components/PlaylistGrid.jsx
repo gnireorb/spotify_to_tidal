@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Music, Send, Search, CheckCircle2, Heart } from 'lucide-react'
+import { Music, Send, Search, CheckCircle2, Heart, Lock } from 'lucide-react'
 
 export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, history }) {
   const [search, setSearch] = useState('')
@@ -11,6 +11,10 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
     p.name.toLowerCase().includes(search.toLowerCase())
   )
 
+  const isReadable = (pl) => pl.readable !== false
+  const selectable = filtered.filter(isReadable)
+  const lockedCount = filtered.length - selectable.length
+
   const toggle = (id) => {
     setSelected(prev => {
       const next = new Set(prev)
@@ -20,15 +24,15 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
   }
 
   const selectAll = () => {
-    if (selected.size === filtered.length) {
+    if (selected.size === selectable.length) {
       setSelected(new Set())
     } else {
-      setSelected(new Set(filtered.map(p => p.id)))
+      setSelected(new Set(selectable.map(p => p.id)))
     }
   }
 
   const transferSelected = () => {
-    const items = filtered
+    const items = selectable
       .filter(pl => selected.has(pl.id))
       .map(pl => ({ id: pl.id, name: pl.name }))
     if (items.length > 0) {
@@ -63,7 +67,7 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
             onClick={selectAll}
             className="px-4 py-2.5 bg-zinc-900 border border-zinc-800 rounded-lg text-sm text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors"
           >
-            {selected.size === filtered.length ? 'Deselect all' : 'Select all'}
+            {selected.size === selectable.length ? 'Deselect all' : 'Select all'}
           </button>
           {selected.size > 0 && (
             <button
@@ -82,15 +86,21 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
         {filtered.map((pl) => {
           const isTransferred = transferred.has(pl.name)
           const isSelected = selected.has(pl.id)
+          const locked = !isReadable(pl)
 
           return (
             <div
               key={pl.id}
-              onClick={() => toggle(pl.id)}
-              className={`group relative flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                isSelected
-                  ? 'bg-tidal/5 border-tidal/30 ring-1 ring-tidal/20'
-                  : 'bg-zinc-900/50 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900'
+              onClick={() => !locked && toggle(pl.id)}
+              title={locked
+                ? "Spotify no longer exposes the tracks of playlists you don't own. Duplicate it into your library on Spotify, then sync the copy."
+                : undefined}
+              className={`group relative flex items-center gap-3 p-3 rounded-xl border transition-all ${
+                locked
+                  ? 'bg-zinc-900/30 border-zinc-800/60 opacity-50 cursor-not-allowed'
+                  : isSelected
+                    ? 'bg-tidal/5 border-tidal/30 ring-1 ring-tidal/20 cursor-pointer'
+                    : 'bg-zinc-900/50 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 cursor-pointer'
               }`}
             >
               {/* Image or icon */}
@@ -109,17 +119,20 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-zinc-200 truncate">{pl.name}</p>
                 <p className="text-xs text-zinc-500">
-                  {pl.tracks} track{pl.tracks !== 1 ? 's' : ''}
+                  {locked ? 'Not available' : `${pl.tracks} track${pl.tracks !== 1 ? 's' : ''}`}
                   {pl.owner && <span> · {pl.owner}</span>}
                 </p>
               </div>
 
               {/* Status indicators */}
               <div className="flex items-center gap-2">
-                {isTransferred && (
+                {locked && (
+                  <Lock className="w-4 h-4 text-zinc-600 flex-shrink-0" />
+                )}
+                {!locked && isTransferred && (
                   <CheckCircle2 className="w-4 h-4 text-tidal flex-shrink-0" />
                 )}
-                {!isTransferred && (
+                {!locked && !isTransferred && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
@@ -135,9 +148,11 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
 
               {/* Selection checkbox */}
               <div className={`w-5 h-5 rounded-md border flex-shrink-0 flex items-center justify-center transition-colors ${
-                isSelected
-                  ? 'bg-tidal border-tidal'
-                  : 'border-zinc-700 group-hover:border-zinc-500'
+                locked
+                  ? 'border-zinc-800'
+                  : isSelected
+                    ? 'bg-tidal border-tidal'
+                    : 'border-zinc-700 group-hover:border-zinc-500'
               }`}>
                 {isSelected && (
                   <svg className="w-3 h-3 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
@@ -149,6 +164,15 @@ export default function PlaylistGrid({ playlists, onTransfer, onBatchTransfer, h
           )
         })}
       </div>
+
+      {lockedCount > 0 && (
+        <p className="mt-4 text-xs text-zinc-600 flex items-center gap-1.5">
+          <Lock className="w-3 h-3 flex-shrink-0" />
+          {lockedCount} playlist{lockedCount > 1 ? 's' : ''} can't be synced — since
+          February 2026 Spotify only exposes the tracks of playlists you own or
+          collaborate on. Duplicate them into your library on Spotify to sync them.
+        </p>
+      )}
 
       {filtered.length === 0 && (
         <p className="text-center text-zinc-600 py-12">

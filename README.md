@@ -16,14 +16,15 @@ Transfer your Spotify playlists to Tidal using official APIs. Matches tracks via
 ### 1. Spotify Developer App
 1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 2. Create an app → select **Web API**
-3. Add `http://localhost:8888/callback/spotify` as a Redirect URI
+3. Add `http://127.0.0.1:8888/callback/spotify` as a Redirect URI
 4. Copy your **Client ID** and **Client Secret**
 
 ### 2. Tidal Developer App
 1. Go to [Tidal Developer Dashboard](https://developer.tidal.com/dashboard)
 2. Create an app
-3. Add `http://localhost:8888/callback/tidal` as a Redirect URI
-4. Copy your **Client ID** and **Client Secret**
+3. Add `http://127.0.0.1:8888/callback/tidal` as a Redirect URI
+4. Allow all scopes
+5. Copy your **Client ID** and **Client Secret**
 
 ### 3. Python 3.11+
 ```bash
@@ -90,7 +91,7 @@ TOTAL                              47     43       3      1
 Overall match rate: 97.9%
 ```
 
-## Project Structure
+## Project Structure (outdated)
 
 ```
 ├── main.py                  # CLI entry point
@@ -110,6 +111,7 @@ Overall match rate: 97.9%
 
 ## Limitations
 
+- **Only your own playlists** — since [February 2026](https://developer.spotify.com/documentation/web-api/references/changes/february-2026) Spotify no longer exposes the tracks of playlists you don't own or collaborate on
 - **No playback transfer** — Tidal's API doesn't support playback control
 - **Match accuracy** — ISRC matching is ~90-98% accurate depending on catalog overlap; search fallback catches most remaining tracks
 - **Rate limits** — Both APIs have rate limits; the tool handles retries automatically
