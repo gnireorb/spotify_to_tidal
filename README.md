@@ -64,6 +64,25 @@ python main.py --list
 python main.py --country GB
 ```
 
+### Sync mode (re-runs without duplicates)
+
+`--sync` reuses the Tidal playlist that has the same name and adds only the
+tracks missing from it, instead of creating a new playlist every run.
+
+```bash
+# Pick playlists to sync — ones already on Tidal are marked [on Tidal]
+python main.py --sync
+
+# Sync every playlist you own
+python main.py --sync --all
+
+# Sync one playlist
+python main.py --sync --playlist "Chill Vibes"
+
+# See what would change without writing anything to Tidal
+python main.py --sync --all --dry-run
+```
+
 ## Example Output
 
 ```
@@ -111,6 +130,7 @@ Overall match rate: 97.9%
 
 ## Limitations
 
+- **10,000 tracks per Tidal playlist** — Tidal refuses to grow a playlist past that. Sync reports how many tracks didn't fit instead of failing.
 - **Only your own playlists** — since [February 2026](https://developer.spotify.com/documentation/web-api/references/changes/february-2026) Spotify no longer exposes the tracks of playlists you don't own or collaborate on
 - **No playback transfer** — Tidal's API doesn't support playback control
 - **Match accuracy** — ISRC matching is ~90-98% accurate depending on catalog overlap; search fallback catches most remaining tracks

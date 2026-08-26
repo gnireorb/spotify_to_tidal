@@ -133,7 +133,7 @@ def tidal_auth_start():
         "client_id": config.TIDAL_CLIENT_ID,
         "response_type": "code",
         "redirect_uri": config.TIDAL_REDIRECT_URI,
-        "scope": "playlists.read playlists.write collection.read collection.write",
+        "scope": "user.read playlists.read playlists.write collection.read collection.write",
         "state": state.tidal_state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
