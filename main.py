@@ -77,6 +77,9 @@ def main():
                              "name and add only missing tracks (no duplicates)")
     parser.add_argument("--dry-run", action="store_true",
                         help="With --sync: report what would change without writing to Tidal")
+    parser.add_argument("--ignore-limit", action="store_true",
+                        help="Don't skip playlists over Tidal's 10,000-track limit; "
+                             "add the first 10,000 matched tracks instead")
     parser.add_argument("--probe-tidal", action="store_true",
                         help="Diagnostic: authenticate with Tidal and report which "
                              "playlist-listing endpoints your token can reach")
@@ -180,9 +183,11 @@ def main():
         try:
             if args.sync:
                 result = sync_playlist(spotify, tidal, playlist, tidal_index,
-                                       dry_run=args.dry_run)
+                                       dry_run=args.dry_run,
+                                       ignore_limit=args.ignore_limit)
             else:
-                result = transfer_playlist(spotify, tidal, playlist)
+                result = transfer_playlist(spotify, tidal, playlist,
+                                           ignore_limit=args.ignore_limit)
         except KeyboardInterrupt:
             raise
         except Exception as exc:  # keep going: one bad playlist isn't the run

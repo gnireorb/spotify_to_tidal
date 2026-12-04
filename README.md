@@ -62,6 +62,9 @@ python main.py --list
 
 # Use a different country code (default: US)
 python main.py --country GB
+
+# Don't skip playlists over 10,000 tracks; add the first 10,000 instead
+python main.py --ignore-limit
 ```
 
 ### Sync mode (re-runs without duplicates)
@@ -190,7 +193,7 @@ Match rate: 99.4% · 5 new track(s) added · 152 already present
 
 ## Limitations
 
-- **10,000 tracks per Tidal playlist** — Tidal refuses to grow a playlist past that. Sync reports how many tracks didn't fit instead of failing.
+- **10,000 tracks per Tidal playlist** — Tidal refuses to grow a playlist past that. A Spotify playlist with more than 10,000 tracks is skipped before any matching starts; split it on Spotify to transfer it, or pass `--ignore-limit` to add its first 10,000 matched tracks.
 - **Only your own playlists** — since [February 2026](https://developer.spotify.com/documentation/web-api/references/changes/february-2026) Spotify no longer exposes the tracks of playlists you don't own or collaborate on
 - **No playback transfer** — Tidal's API doesn't support playback control
 - **Match accuracy** — ISRC matching is ~90-98% accurate depending on catalog overlap; search fallback catches most remaining tracks

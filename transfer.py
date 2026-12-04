@@ -2,7 +2,11 @@
 
 import html
 
-from services.spotify_service import PlaylistNotAccessible, SpotifyService
+from services.spotify_service import (
+    PlaylistNotAccessible,
+    SpotifyService,
+    playlist_track_total,
+)
 from services.tidal_service import PLAYLIST_MAX_ITEMS, TidalService, TrackAddFailed
 
 # Tidal rejects overly long descriptions; keep well under the limit.
@@ -108,6 +112,23 @@ def _print_rejected(rejected: list[str]) -> None:
         print(f"    ... and {len(rejected) - 20} more")
 
 
+def _too_big(track_count: int, ignore_limit: bool = False) -> bool:
+    """Playlists over Tidal's limit are skipped whole, before any matching:
+    they could never be copied in full, and matching 10k+ tracks takes ages.
+    With ignore_limit the playlist goes ahead and is trimmed to fit later."""
+    if track_count <= PLAYLIST_MAX_ITEMS:
+        return False
+    if ignore_limit:
+        print(f"  {track_count:,} tracks is over Tidal's {PLAYLIST_MAX_ITEMS:,}-track "
+              f"limit — continuing anyway (--ignore-limit); only the first "
+              f"{PLAYLIST_MAX_ITEMS:,} will be added.")
+        return False
+    print(f"  Skipping — {track_count:,} tracks is over Tidal's "
+          f"{PLAYLIST_MAX_ITEMS:,}-track playlist limit. Split it on Spotify "
+          "to transfer it.")
+    return True
+
+
 def _fit_to_capacity(to_add: list[str], current_count: int,
                      label: str = "playlist") -> tuple[list[str], int]:
     """Trim an add-list to Tidal's 10,000-item ceiling.
@@ -163,6 +184,7 @@ def sync_playlist(
     playlist: dict,
     tidal_index: dict[str, dict],
     dry_run: bool = False,
+    ignore_limit: bool = False,
 ) -> dict:
     """
     Sync a Spotify playlist into Tidal *incrementally*.
@@ -179,6 +201,12 @@ def sync_playlist(
     print(f"\n{'='*60}")
     print(f"Syncing: {playlist_name}")
     print(f"{'='*60}")
+
+    too_big_result = {**_empty_result(playlist_name), "added": 0, "already": 0,
+                      "description_updated": False, "over_limit": 0,
+                      "action": "too big", "too_big": True}
+    if _too_big(playlist_track_total(playlist), ignore_limit):
+        return {**too_big_result, "total": playlist_track_total(playlist)}
 
     existing = tidal_index.get(playlist_name.strip().lower())
     if existing:
@@ -198,6 +226,8 @@ def sync_playlist(
     if not spotify_tracks:
         print("  Skipping empty playlist.")
         return {**_empty_result(playlist_name), "added": 0, "already": 0, "description_updated": False, "over_limit": 0, "action": "empty"}
+    if not playlist_track_total(playlist) and _too_big(len(spotify_tracks), ignore_limit):
+        return {**too_big_result, "total": len(spotify_tracks)}
 
     # 2. Match against the Tidal catalog
     resolved = resolve_tracks(tidal, spotify_tracks)
@@ -302,6 +332,8 @@ def print_sync_summary(results: list[dict], dry_run: bool = False) -> None:
             f"{r['name'][:27]:<28} {r['total']:>7} {r.get('added', 0):>5} "
             f"{r.get('already', 0):>5} {r['unmatched']:>5}  {r.get('action', ''):<14}"
         )
+        if r.get("too_big"):
+            continue  # not attempted, keep it out of the totals and match rate
         total_all += r["total"]
         total_added += r.get("added", 0)
         total_already += r.get("already", 0)
@@ -329,6 +361,7 @@ def transfer_playlist(
     spotify: SpotifyService,
     tidal: TidalService,
     playlist: dict,
+    ignore_limit: bool = False,
 ) -> dict:
     """
     Transfer a single Spotify playlist to Tidal (always creates a new playlist).
@@ -345,6 +378,10 @@ def transfer_playlist(
     print(f"Transferring: {playlist_name}")
     print(f"{'='*60}")
 
+    if _too_big(playlist_track_total(playlist), ignore_limit):
+        return {**_empty_result(playlist_name), "total": playlist_track_total(playlist),
+                "too_big": True}
+
     # 1. Fetch all tracks from Spotify
     try:
         spotify_tracks = spotify.get_playlist_tracks(playlist_id)
@@ -357,6 +394,9 @@ def transfer_playlist(
     if not spotify_tracks:
         print("  Skipping empty playlist.")
         return _empty_result(playlist_name)
+    if not playlist_track_total(playlist) and _too_big(len(spotify_tracks), ignore_limit):
+        return {**_empty_result(playlist_name), "total": len(spotify_tracks),
+                "too_big": True}
 
     # 2. Match against the Tidal catalog (ISRC, then search fallback)
     resolved = resolve_tracks(tidal, spotify_tracks)
@@ -408,7 +448,10 @@ def print_summary(results: list[dict]) -> None:
         print(
             f"{name:<25} {r['total']:>5} {r['matched']:>5} {r['search_matched']:>5} {r['unmatched']:>5}"
             f"  {q.get('MAX', 0):>4} {q.get('HIGH', 0):>5} {q.get('STANDARD', 0):>4}"
+            + ("  too big, skipped" if r.get("too_big") else "")
         )
+        if r.get("too_big"):
+            continue  # not attempted, keep it out of the totals and match rate
         total_all += r["total"]
         total_matched += r["matched"]
         total_search += r["search_matched"]
