@@ -96,6 +96,18 @@ def _print_unmatched(unmatched: list[dict]) -> None:
         print(f"    ... and {len(unmatched) - 20} more")
 
 
+def _print_rejected(rejected: list[str]) -> None:
+    """List track ids Tidal refused to add (usually not playable in your region)."""
+    if not rejected:
+        return
+    print(f"  ⚠ Tidal refused {len(rejected)} track(s) — skipped. They are "
+          "usually not available in your account's country (see --country):")
+    for tid in rejected[:20]:
+        print(f"    - https://tidal.com/browse/track/{tid}")
+    if len(rejected) > 20:
+        print(f"    ... and {len(rejected) - 20} more")
+
+
 def _fit_to_capacity(to_add: list[str], current_count: int,
                      label: str = "playlist") -> tuple[list[str], int]:
     """Trim an add-list to Tidal's 10,000-item ceiling.
@@ -240,15 +252,16 @@ def sync_playlist(
         added_count = len(to_add)
         if to_add:
             try:
-                added_count = tidal.add_tracks_to_playlist(target_id, to_add)
+                added_count, rejected = tidal.add_tracks_to_playlist(target_id, to_add)
                 print(f"  Added {added_count} track(s) to Tidal playlist.")
+                _print_rejected(rejected)
             except TrackAddFailed as exc:
                 added_count = exc.added
                 over_limit += len(to_add) - added_count
                 print(f"  ⚠ {exc}")
                 print(f"  Added {added_count} of {len(to_add)} track(s) before "
                       "stopping; moving on to the next playlist.")
-        to_add = to_add[:added_count]
+        to_add = to_add[:added_count]  # only its length is used below
         if not existing:
             action = "created"
         elif to_add:
@@ -357,8 +370,9 @@ def transfer_playlist(
             description=description,
         )
         try:
-            added = tidal.add_tracks_to_playlist(tidal_playlist_id, tidal_track_ids)
+            added, rejected = tidal.add_tracks_to_playlist(tidal_playlist_id, tidal_track_ids)
             print(f"  Added {added} tracks to Tidal playlist.")
+            _print_rejected(rejected)
         except TrackAddFailed as exc:
             print(f"  ⚠ {exc}")
             print(f"  Added {exc.added} of {len(tidal_track_ids)} track(s).")

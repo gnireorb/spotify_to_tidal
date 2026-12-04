@@ -16,6 +16,12 @@ PLAYLIST_ITEMS_PAGE_LIMIT = 100
 # Tidal refuses to grow a playlist past 10,000 items.
 PLAYLIST_MAX_ITEMS = 10000
 
+# Attempts per 20-track batch before splitting it to find bad track ids.
+ADD_RETRIES = 3
+
+# Statuses that mean "stop", not "one of these tracks is bad".
+_FATAL_ADD_STATUSES = {401, 403}
+
 
 class PlaylistListingFailed(RuntimeError):
     """Could not enumerate the user's Tidal playlists."""
@@ -55,7 +61,7 @@ class TidalService:
             return resp.json()
         raise RuntimeError("Tidal rate limit exceeded after retries.")
 
-    def _post(self, url: str, json_data: dict) -> dict:
+    def _post(self, url: str, json_data: dict, log_errors: bool = True) -> dict:
         """POST with rate-limit retry."""
         for attempt in range(5):
             resp = requests.post(url, headers=self.headers, json=json_data)
@@ -64,7 +70,7 @@ class TidalService:
                 print(f"  [Tidal] Rate limited, waiting {wait}s...")
                 time.sleep(wait)
                 continue
-            if not resp.ok:
+            if not resp.ok and log_errors:
                 print(f"  [Tidal] POST {url} → {resp.status_code}: {resp.text[:500]}")
             resp.raise_for_status()
             return resp.json() if resp.content else {}
@@ -488,31 +494,91 @@ class TidalService:
         print(f"  [Tidal] Created playlist: {name} ({playlist_id})")
         return playlist_id
 
-    def add_tracks_to_playlist(self, playlist_id: str, track_ids: list[str]) -> int:
+    def _try_add(self, url: str, chunk: list[str], log_errors: bool) -> int:
+        """POST one batch of track ids. Returns 0 on success, else the HTTP status."""
+        payload = {"data": [{"type": "tracks", "id": tid} for tid in chunk]}
+        try:
+            self._post(url, payload, log_errors=log_errors)
+            return 0
+        except requests.HTTPError as exc:
+            return exc.response.status_code if exc.response is not None else -1
+
+    def _add_bisect(self, url: str, chunk: list[str],
+                    added: list[str], rejected: list[str]) -> None:
+        """Add `chunk`, splitting it in halves when Tidal refuses it, so one
+        bad track id only costs that track instead of the whole batch.
+        Halves are sent in order, so playlist order is kept."""
+        status = self._try_add(url, chunk, log_errors=False)
+        if status == 0:
+            added.extend(chunk)
+            return
+        if status in _FATAL_ADD_STATUSES:
+            raise TrackAddFailed(
+                f"Tidal refused to add tracks (HTTP {status}).",
+                added=len(added), status=status)
+        if len(chunk) == 1:
+            rejected.extend(chunk)
+            return
+        mid = len(chunk) // 2
+        self._add_bisect(url, chunk[:mid], added, rejected)
+        self._add_bisect(url, chunk[mid:], added, rejected)
+
+    def add_tracks_to_playlist(self, playlist_id: str,
+                               track_ids: list[str]) -> tuple[int, list[str]]:
         """Add tracks to a playlist (batched, max 20 per request).
 
-        Returns how many tracks were accepted. Raises TrackAddFailed when Tidal
-        rejects a batch, carrying the number added before the failure so the
-        caller can report partial progress instead of losing the whole run.
+        Returns (added_count, rejected_ids). A batch that fails with a 5xx/4xx
+        is retried with backoff (a fresh playlist sometimes isn't ready yet),
+        then split to find and skip the individual track ids Tidal refuses.
+
+        Raises TrackAddFailed only when the failure is not about specific
+        tracks: auth errors, or a whole batch where not a single track goes in
+        (the playlist itself is unusable or Tidal is down). `added` carries
+        the count that made it before that.
         """
         url = f"{config.TIDAL_API_BASE}/playlists/{playlist_id}/relationships/items"
-        added = 0
+        added: list[str] = []
+        rejected: list[str] = []
         for i in range(0, len(track_ids), 20):
             chunk = track_ids[i : i + 20]
-            payload = {"data": [{"type": "tracks", "id": tid} for tid in chunk]}
-            try:
-                self._post(url, payload)
-            except requests.HTTPError as exc:
-                status = exc.response.status_code if exc.response is not None else 0
+
+            status = 0
+            for attempt in range(ADD_RETRIES):
+                status = self._try_add(url, chunk, log_errors=attempt == 0)
+                if (status == 0 or status in _FATAL_ADD_STATUSES
+                        or attempt == ADD_RETRIES - 1):
+                    break
+                wait = 1.5 * 2 ** attempt
+                print(f"  [Tidal] Batch refused (HTTP {status}), retrying in {wait:.0f}s...")
+                time.sleep(wait)
+
+            if status == 0:
+                added.extend(chunk)
+            elif status in _FATAL_ADD_STATUSES:
                 raise TrackAddFailed(
-                    f"Tidal rejected a batch of {len(chunk)} track(s) "
-                    f"(HTTP {status}). The playlist may be at its "
-                    f"{PLAYLIST_MAX_ITEMS:,}-item limit, or one of the track ids "
-                    f"is not available in this region.",
-                    added=added,
-                    status=status,
-                ) from exc
-            added += len(chunk)
+                    f"Tidal refused to add tracks (HTTP {status}) — the token "
+                    f"may have expired or lack the playlists.write scope.",
+                    added=len(added), status=status)
+            else:
+                print(f"  [Tidal] Still refused — checking the {len(chunk)} "
+                      "track(s) in smaller groups to find the bad one(s)...")
+                before_added, before_rejected = len(added), len(rejected)
+                if len(chunk) == 1:
+                    rejected.extend(chunk)
+                else:
+                    mid = len(chunk) // 2
+                    self._add_bisect(url, chunk[:mid], added, rejected)
+                    self._add_bisect(url, chunk[mid:], added, rejected)
+                if len(chunk) > 1 and len(added) == before_added:
+                    # Every track failed alone too: not a track problem.
+                    del rejected[before_rejected:]
+                    raise TrackAddFailed(
+                        f"Tidal rejected every track in a batch of {len(chunk)} "
+                        f"(HTTP {status}), even one at a time. The playlist may be "
+                        f"at its {PLAYLIST_MAX_ITEMS:,}-item limit, or Tidal is "
+                        f"having trouble with it right now.",
+                        added=len(added), status=status)
+
             if i + 20 < len(track_ids):
                 time.sleep(0.3)
-        return added
+        return len(added), rejected
