@@ -23,7 +23,13 @@ import tidalapi
 
 import config
 from api.state import state, TransferProgress
-from services.spotify_service import SpotifyService
+from services.spotify_service import (
+    PlaylistNotAccessible,
+    SpotifyAPIError,
+    SpotifyService,
+    playlist_is_readable,
+    playlist_track_total,
+)
 from services.tidal_service import TidalService
 
 app = FastAPI(title="Music Library Sync")
@@ -104,7 +110,9 @@ def spotify_callback(code: str = "", state_param: str = "", error: str = ""):
         headers={"Authorization": f"Bearer {state.spotify_token}"},
     )
     if user_resp.ok:
-        state.spotify_user = user_resp.json().get("display_name", "Unknown")
+        me = user_resp.json()
+        state.spotify_user = me.get("display_name", "Unknown")
+        state.spotify_user_id = me.get("id")
 
     state.persist()
     return RedirectResponse(f"{FRONTEND_URL}?spotify=connected")
@@ -125,7 +133,7 @@ def tidal_auth_start():
         "client_id": config.TIDAL_CLIENT_ID,
         "response_type": "code",
         "redirect_uri": config.TIDAL_REDIRECT_URI,
-        "scope": "playlists.read playlists.write collection.read collection.write",
+        "scope": "user.read playlists.read playlists.write collection.read collection.write",
         "state": state.tidal_state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
@@ -194,6 +202,7 @@ def disconnect(service: str):
     if service == "spotify":
         state.spotify_token = None
         state.spotify_user = None
+        state.spotify_user_id = None
     elif service == "tidal":
         state.tidal_token = None
         state.tidal_user_id = None
@@ -221,6 +230,7 @@ def get_playlists():
             "image": "",
             "owner": "You",
             "is_liked": True,
+            "readable": True,
         }
     ]
 
@@ -228,9 +238,10 @@ def get_playlists():
         {
             "id": p["id"],
             "name": p["name"],
-            "tracks": p.get("tracks", {}).get("total", 0),
+            "tracks": playlist_track_total(p),
             "image": (p.get("images") or [{}])[0].get("url", ""),
             "owner": p.get("owner", {}).get("display_name", ""),
+            "readable": playlist_is_readable(p, state.spotify_user_id),
         }
         for p in playlists
     )
@@ -297,13 +308,24 @@ def _run_transfer(playlist: dict, progress: TransferProgress):
         if tidal_track_ids:
             tidal_playlist_id = tidal.create_playlist(
                 name=playlist["name"],
-                description=f"Transferred from Spotify.",
+                description=playlist.get("description", "") or "",
             )
             tidal.add_tracks_to_playlist(tidal_playlist_id, tidal_track_ids)
             progress.tidal_playlist_id = tidal_playlist_id
 
         progress.status = "done"
 
+    except PlaylistNotAccessible:
+        progress.status = "error"
+        progress.error = (
+            "Spotify no longer allows reading this playlist's tracks. Since "
+            "February 2026 only playlists you own or collaborate on can be "
+            "exported. Tip: duplicate it into your own library on Spotify, "
+            "then sync the copy."
+        )
+    except SpotifyAPIError as e:
+        progress.status = "error"
+        progress.error = str(e)
     except Exception as e:
         progress.status = "error"
         progress.error = str(e)

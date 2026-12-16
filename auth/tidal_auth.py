@@ -32,7 +32,7 @@ def authenticate() -> str:
         "client_id": config.TIDAL_CLIENT_ID,
         "response_type": "code",
         "redirect_uri": config.TIDAL_REDIRECT_URI,
-        "scope": "playlists.read playlists.write collection.read collection.write",
+        "scope": "user.read playlists.read playlists.write collection.read collection.write",
         "state": state,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
